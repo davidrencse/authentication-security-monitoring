@@ -1,0 +1,11 @@
+[Unit]
+Description=Rotate authentication security logs
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/logrotate --state /var/lib/authentication-security-monitoring/logrotate.state /etc/authentication-security-monitoring/logrotate.conf
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=64M
+CPUQuota=10%

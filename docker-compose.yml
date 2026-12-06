@@ -1,0 +1,5 @@
+name: authentication-security-monitoring
+include:
+  - path:
+      - compose.oracle.yml
+      - compose.api.yml

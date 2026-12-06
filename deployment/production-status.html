@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authentication security monitoring — deployment status</title>
+<main>
+<h1>Deployment status</h1>
+<p>Reviewed 6 December 2026. The application is a private development deployment. Public production release remains blocked by the items below.</p>
+<h2>Current deployment</h2>
+<p>The default Compose configuration includes only the API and Oracle. The API publishes to host loopback port 3001; Oracle has no published port. Existing workloads are outside this project. Application and database data use separate persistent volumes.</p>
+<p>Authentication uses bcrypt, secure HTTP-only cookies, signed session tokens, database session revocation, role checks, temporary lockouts, and request rate limits. Database access uses pooled connections and bound parameters.</p>
+<h2>Credential handling</h2>
+<p>Run <code>bash scripts/prepare-api.sh</code> after preparing Oracle credentials. This preserves existing credentials and creates missing provider credentials. The private <code>.secrets</code> directory is excluded from version control. Never copy its contents into source archives or screenshots.</p>
+<p>Datadog uses <code>.secrets/datadog-webhook-secret</code>; Wazuh uses <code>.secrets/wazuh-webhook-secret</code>. Send the corresponding value through <code>X-Sentinel-Secret</code>. The old shared webhook credential is no longer accepted. Provider accounts, agents, and detection delivery have not been configured or validated.</p>
+<h2>Ingress configuration</h2>
+<p>Before introducing browser access, configure an HTTPS endpoint and add its exact origin through <code>ALLOWED_ORIGINS</code> in an explicit Compose override. Origins include scheme and optional port, without a trailing slash or path. Empty configuration rejects browser mutation requests carrying an Origin header. Secure cookies require HTTPS.</p>
+<p>Forwarded addresses are ignored by default. Configure <code>TRUST_PROXY</code> only with the IP addresses or CIDRs of proxies under your control, and prevent direct bypass of those proxies. Do not enable blanket proxy trust. The web image is built separately and is not started by the default Compose deployment.</p>
+<h2>Log handling</h2>
+<p>Credential fields are excluded or redacted. User-agent values and alert titles are sanitized and bounded before storage. Provider payload storage contains selected identifiers rather than arbitrary submitted data. Redaction does not make arbitrary text safe to contain credentials; avoid sending secrets in metadata.</p>
+<p>Run <code>bash scripts/install-log-rotation.sh</code> after deploying the API. The project timer checks every five minutes, rotates daily or above 10 MiB, retains seven archives, and signals the API to reopen its log. Size can exceed the threshold between checks. This does not implement database retention or a durable event delivery queue.</p>
+<h2>Release checklist</h2>
+<ul>
+<li>Establish HTTPS and verify the public route, browser origin, trusted proxy, cookies, and SSE behavior together.</li>
+<li>Implement and test durable event buffering, retry, idempotency, and recovery during database or monitoring outages.</li>
+<li>Configure Datadog and Wazuh, validate detection rules, and exercise authenticated end-to-end alert delivery.</li>
+<li>Implement alert deduplication, incident correlation and lifecycle, and the complete administrator dashboard.</li>
+<li>Configure database backup and restore, retention, and operational alerting. Review synthetic test accounts and records before release; existing data has not been bulk deleted.</li>
+<li>Review host security updates and arrange a reboot window that accommodates other workloads.</li>
+<li>Repeat security checks, dependency and container image scans, and capacity measurements before public release.</li>
+</ul>
+<h2>Operations</h2>
+<p><code>sudo docker compose config --quiet</code> validates configuration without printing secret contents. <code>sudo docker compose ps</code> shows health. The API readiness route is <code>http://127.0.0.1:3001/api/ready</code> on the host. Do not use <code>down --volumes</code> on a deployment whose data must be retained.</p>
+<p>Source backups and temporary verification tools are kept outside the production image. The Markdown documentation predates this deployment; this HTML file records the current deployment constraints.</p>
+</main>
+</html>

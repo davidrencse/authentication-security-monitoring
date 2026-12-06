@@ -1,0 +1,73 @@
+services:
+  api:
+    build:
+      context: ./api
+    init: true
+    restart: unless-stopped
+    cpus: "0.25"
+    mem_limit: 512m
+    memswap_limit: 512m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    stop_grace_period: 30s
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=320
+      PORT: "3000"
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      DATADOG_WEBHOOK_SECRET_FILE: /run/secrets/datadog_webhook_secret
+      WAZUH_WEBHOOK_SECRET_FILE: /run/secrets/wazuh_webhook_secret
+      ORACLE_USER: sentinel
+      ORACLE_PASSWORD_FILE: /run/secrets/oracle_app_password
+      ORACLE_CONNECT_STRING: oracle-db:1521/FREEPDB1
+      SECURITY_LOG_FILE: /var/log/sentinel/auth.log
+    secrets:
+      - jwt_secret
+      - datadog_webhook_secret
+      - wazuh_webhook_secret
+      - oracle_app_password
+    volumes:
+      - security-logs:/var/log/sentinel
+    networks:
+      - database
+      - application
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      oracle-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/ready', {signal: AbortSignal.timeout(5000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 8s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  security-logs:
+
+networks:
+  application:
+    driver: bridge
+
+secrets:
+  jwt_secret:
+    file: ./.secrets/jwt-secret
+  datadog_webhook_secret:
+    file: ./.secrets/datadog-webhook-secret
+  wazuh_webhook_secret:
+    file: ./.secrets/wazuh-webhook-secret

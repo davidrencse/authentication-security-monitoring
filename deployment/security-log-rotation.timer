@@ -1,0 +1,11 @@
+[Unit]
+Description=Check authentication security log rotation
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=authentication-security-log-rotation.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,47 @@
+name: authentication-security-monitoring
+
+services:
+  oracle-db:
+    image: gvenzl/oracle-free@sha256:3922f42d16274a4d66c93b0b973dcdb3dd5a1f2f697a7148b379ed6201f241dd
+    platform: linux/arm64
+    restart: unless-stopped
+    cpus: "0.50"
+    mem_limit: 3g
+    memswap_limit: 3g
+    shm_size: 1g
+    stop_grace_period: 2m
+    environment:
+      ORACLE_PASSWORD_FILE: /run/secrets/oracle_admin_password
+      APP_USER: sentinel
+      APP_USER_PASSWORD_FILE: /run/secrets/oracle_app_password
+    secrets:
+      - oracle_admin_password
+      - oracle_app_password
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      start_period: 180s
+      retries: 40
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  oracle-data:
+
+networks:
+  database:
+    internal: true
+
+secrets:
+  oracle_admin_password:
+    file: ./.secrets/oracle-admin-password
+  oracle_app_password:
+    file: ./.secrets/oracle-app-password
