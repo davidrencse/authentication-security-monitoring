@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.secrets/
+*.key
+*.pem
+*.before-*
+*.tar.gz
+logs/
+.local/
+api/test/
+api/sql/tests/
+scripts/verify-*.mjs
+*.tsbuildinfo
+*.log

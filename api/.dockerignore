@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+test
+.git
+.env
+.env.*
+.secrets
+*.key
+*.pem
+*.before-*
+*.log
