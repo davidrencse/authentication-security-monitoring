@@ -360,9 +360,11 @@ printf 'https://%s:10000\n' "$SENTINEL_TLS_HOST"
 
 Open the printed URL from a tailnet-connected client. The host binds port 10000 only on its Tailscale IPv4 address. Oracle remains unexposed and the API remains on host loopback. The dedicated ingress subnet is `172.30.90.0/29`; preparation stops on a detected Docker network or host-route conflict rather than replacing another network.
 
-Preparation generates private deployment values in `.secrets/ingress.env`, validates the certificate chain and matching key, and configures the exact browser origin. TLS material is outside the image and excluded from Git. Its readable container mount is protected by the host's private `.secrets` parent directory. The renewal timer refreshes certificate files daily and gracefully reloads Nginx after configuration validation. Monitor its service result; this does not yet send operational failure alerts.
+Preparation generates private deployment values in `.secrets/ingress.env`, validates the certificate chain and matching key, and configures the exact browser origin. TLS material is outside the image and excluded from Git. Its readable container mount is protected by the host's private `.secrets` parent directory. The renewal timer runs as the checkout owner, refreshes certificate files daily, and gracefully reloads Nginx after configuration validation. That account needs noninteractive sudo authorization for the scripts' privileged operations; the installer does not grant sudo permissions. Monitor its service result; this does not yet send operational failure alerts.
 
-**After enabling this option, use `bash scripts/compose.sh` for stack operations.** The wrapper includes the HTTPS override whenever its private environment file exists. Running the default Compose model alone to recreate the API would remove its ingress settings. The web health check validates Nginx configuration; the API's separate health check tests database connectivity.
+**After enabling this option, use `bash scripts/compose.sh` for stack operations.** The wrapper includes the HTTPS override whenever its private environment file exists. Running the default Compose model alone to recreate the API would remove its ingress settings. The web health check verifies the TLS certificate chain and hostname, then requests API readiness through Nginx. The API's separate health check tests database connectivity.
+
+Nginx configuration and certificate directories are mounted read-only so atomic file replacements remain visible inside the container. Validate configuration before reloading it. Certificate refresh uses hostname-enforcing chain verification and rejects a mismatch before replacing active certificate files.
 
 ## Configuration and security controls
 
@@ -554,6 +556,7 @@ Do not use `docker compose down --volumes` where data must be retained. Restorin
 | Wazuh cannot read logs | Check host/container path mapping and least-privilege read access. |
 | Webhook returns `400` or `401` | Check provider credential, payload schema, attribution values, and 64 KiB limit without logging secrets. |
 | SSE is delayed | Check ingress buffering/timeouts, database availability, and delivery limitations. |
+| Manual certificate renewal reports a lock-file permission error | Rerun `bash scripts/install-tls-renewal.sh` to align existing lock ownership with the checkout owner. Do not delete an active lock file. |
 
 ## Development and validation
 

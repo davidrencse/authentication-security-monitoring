@@ -14,9 +14,8 @@ certificate_dir=$(mktemp -d .secrets/tls/refresh.XXXXXX)
 trap 'rm -f -- "$certificate_dir/fullchain.pem" "$certificate_dir/privkey.pem"; rmdir -- "$certificate_dir"' EXIT
 sudo tailscale cert --min-validity=48h --cert-file "$certificate_dir/fullchain.pem" --key-file "$certificate_dir/privkey.pem" "$SENTINEL_TLS_HOST"
 sudo chown "$(id -u):$(id -g)" "$certificate_dir/fullchain.pem" "$certificate_dir/privkey.pem"
-openssl x509 -in "$certificate_dir/fullchain.pem" -noout -checkhost "$SENTINEL_TLS_HOST"
 openssl x509 -in "$certificate_dir/fullchain.pem" -noout -checkend 86400
-openssl verify -CApath /etc/ssl/certs -untrusted "$certificate_dir/fullchain.pem" "$certificate_dir/fullchain.pem"
+openssl verify -verify_hostname "$SENTINEL_TLS_HOST" -CApath /etc/ssl/certs -untrusted "$certificate_dir/fullchain.pem" "$certificate_dir/fullchain.pem"
 certificate_key=$(openssl x509 -in "$certificate_dir/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum)
 private_key=$(openssl pkey -in "$certificate_dir/privkey.pem" -pubout -outform DER | sha256sum)
 [[ "$certificate_key" == "$private_key" ]] || exit 1

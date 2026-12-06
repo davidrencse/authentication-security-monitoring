@@ -4,7 +4,8 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 [[ ! -L .secrets && ! -L .secrets/ingress ]] || exit 1
 umask 077
 mkdir -p .secrets/ingress
-chmod 0700 .secrets .secrets/ingress
+chmod 0700 .secrets
+chmod 0755 .secrets/ingress
 python3 <<'PY'
 import ipaddress
 import json
@@ -42,6 +43,10 @@ for route in json.loads(subprocess.check_output(['ip', '-j', '-4', 'route'])):
 Path('.secrets/ingress.env').write_text(f'SENTINEL_TLS_HOST={host}\nSENTINEL_TLS_BIND_IP={address}\n')
 PY
 bash scripts/refresh-tls-certificate.sh
-install -m 0444 web/nginx.https.conf .secrets/ingress/nginx.conf
+nginx_config=$(mktemp .secrets/ingress/nginx.XXXXXX)
+trap 'rm -f -- "$nginx_config"' EXIT
+install -m 0444 web/nginx.https.conf "$nginx_config"
+mv -f -- "$nginx_config" .secrets/ingress/nginx.conf
+trap - EXIT
 sudo docker compose --env-file .secrets/ingress.env -f compose.oracle.yml -f compose.api.yml -f compose.https.yml config --quiet
 printf 'Private HTTPS configuration prepared; containers not changed.\n'
