@@ -1,0 +1,25 @@
+#!/var/ossec/framework/python/bin/python3
+# Wazuh custom integration: forwards alerts back to the Sentinel API.
+# Wazuh calls: custom-sentinel <alert_file> <api_key> <hook_url>
+import json
+import sys
+import urllib.request
+
+
+def main() -> None:
+    alert_file, api_key, hook_url = sys.argv[1], sys.argv[2], sys.argv[3]
+    with open(alert_file) as f:
+        alert = json.load(f)
+
+    req = urllib.request.Request(
+        hook_url,
+        data=json.dumps(alert).encode(),
+        headers={"Content-Type": "application/json", "X-Sentinel-Secret": api_key},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        resp.read()
+
+
+if __name__ == "__main__":
+    main()

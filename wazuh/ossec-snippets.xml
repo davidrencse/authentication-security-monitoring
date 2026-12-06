@@ -1,0 +1,21 @@
+<!--
+  1) On the Oracle VM's Wazuh AGENT: add inside <ossec_config> of /var/ossec/etc/ossec.conf
+-->
+<localfile>
+  <log_format>json</log_format>
+  <location>/var/log/sentinel/auth.log</location>
+</localfile>
+
+<!--
+  2) On the Wazuh MANAGER: add inside <ossec_config> of /var/ossec/etc/ossec.conf
+     Sends level >= 10 Sentinel alerts back to the API.
+     Use the dedicated Wazuh webhook credential and a reachable HTTPS endpoint.
+-->
+<integration>
+  <name>custom-sentinel</name>
+  <hook_url>https://REPLACE_WITH_PRIVATE_TLS_HOST/api/webhooks/wazuh</hook_url>
+  <api_key>REPLACE_WITH_WAZUH_WEBHOOK_SECRET</api_key>
+  <group>sentinel</group>
+  <level>10</level>
+  <alert_format>json</alert_format>
+</integration>

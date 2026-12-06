@@ -1,0 +1,10 @@
+{
+  "title": "$EVENT_TITLE",
+  "severity": "$ALERT_PRIORITY",
+  "status": "$ALERT_TRANSITION",
+  "link": "$LINK",
+  "email": "{{usr.email}}",
+  "ip": "{{network.client.ip}}",
+  "monitor_id": "$ALERT_ID",
+  "date": "$DATE"
+}
