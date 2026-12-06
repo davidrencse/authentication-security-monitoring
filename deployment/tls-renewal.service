@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh authentication monitoring HTTPS certificate
+After=docker.service tailscaled.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/authentication-security-monitoring
+ExecStart=/usr/bin/bash scripts/renew-private-https.sh
+UMask=0077
+TimeoutStartSec=120
+MemoryMax=128M
+CPUQuota=10%
+Nice=10

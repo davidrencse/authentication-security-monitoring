@@ -5,7 +5,7 @@
 The engineering focus is the path from an authentication decision to a security event, persisted history, external detection, and an actionable alert.
 
 > [!IMPORTANT]
-> **Current status: private development deployment.** Authentication, Oracle persistence, webhook ingestion, and the SSE backend have been exercised on ARM64 Linux. Datadog and Wazuh are integration templates, the dashboard is a scaffold, and public HTTPS is not configured. Durable event delivery, alert deduplication, and incident management remain release blockers.
+> **Current status: private development deployment.** Authentication, Oracle persistence, webhook ingestion, and the SSE backend have been exercised on ARM64 Linux. An optional Tailscale-only HTTPS deployment has passed browser tests for TLS, origins, proxy trust, secure cookies, and SSE. Datadog and Wazuh remain integration templates, the dashboard is a scaffold, and public ingress is not configured. Durable delivery, deduplication, and incident management remain release blockers.
 
 [Architecture](#architecture) · [Feature map](#feature-map) · [Setup](#setup) · [API](#api-reference) · [Operations](#operations) · [Release checklist](#release-checklist)
 
@@ -23,18 +23,18 @@ The repository currently monitors its own authentication application. It contain
 | Live delivery | Authenticated SSE, account filtering, logout disconnection, session rechecks | In-memory fan-out; no replay cursor or cross-process broker |
 | Frontend | Sign-in/registration, recent events and alerts, 24-hour counters, notifications | Buildable scaffold; not started by default Compose configuration |
 | Detection | Datadog payload template; Wazuh collection, rules, and forwarding script | Agents and detection engines are not deployed or validated end to end |
-| Deployment | Restricted API container, private database network, loopback binding, health checks, rotation | Single host; no HA, automated backups, or TLS ingress |
+| Deployment | Restricted containers, private database, loopback API, optional private TLS frontend, probes, rotation | Single host; no public ingress, HA, or automated backups |
 
 ## Architecture
 
-### Current deployment topology
+### Default deployment topology
 
 The default Compose configuration starts **only the API and Oracle**. The API joins an internal database network and an application bridge. Oracle joins only the internal network and publishes no host port. Container port 3000 is published to host loopback port 3001.
 
 ```mermaid
 flowchart LR
     Operator["Host operator or SSH tunnel"]
-    subgraph Host["Linux ARM64 host — current deployment"]
+    subgraph Host["Linux ARM64 host — default deployment"]
         Loopback["127.0.0.1:3001"]
         subgraph Application["Application bridge"]
             API["Express API :3000"]
@@ -56,7 +56,7 @@ flowchart LR
 
 The API is attached to both networks; its placement above separates responsibilities, not processes. The host and Docker administrator remain trusted. Private networking and a read-only container filesystem do not isolate the application from a compromised host.
 
-The separate web image contains Nginx listening on port 8080. Its `/api/` upstream expects the `api` service on the same Docker network. It is not a TLS terminator and is not launched by the default stack.
+The separate web image defaults to Nginx on port 8080 and is not launched by the default stack. The optional [`compose.https.yml`](compose.https.yml) mounts a TLS configuration instead: browser traffic reaches Nginx on the host's Tailscale address at port 10000, then the API through a dedicated bridge. The API trusts only the proxy's fixed address, and Nginx replaces forwarded client headers. Existing Tailscale Serve listeners are not changed.
 
 ### Intended monitoring pipeline
 
@@ -319,8 +319,8 @@ Oracle DDL commits independently. If initialization fails partway through, stop 
 ### 4. Build and start the API
 
 ```bash
-sudo docker compose build api
-sudo docker compose up -d --no-deps --no-build --wait --wait-timeout 180 api
+bash scripts/compose.sh build api
+bash scripts/compose.sh up -d --no-deps --no-build --wait --wait-timeout 180 api
 curl --fail --silent --show-error http://127.0.0.1:3001/api/ready
 sudo docker compose ps
 ```
@@ -343,6 +343,26 @@ sudo systemctl status authentication-security-log-rotation.timer --no-pager
 ```
 
 The installer validates the expected Docker volume location before installing project-specific configuration and units. It does not modify unrelated application services.
+
+### Optional: private HTTPS without a purchased domain
+
+This option requires an existing Tailscale installation with HTTPS certificates enabled and a client on the same tailnet. It does not enable Funnel or publish an internet-facing listener. Tailscale supplies the hostname and publicly trusted certificate; tailnet policy still controls network access, and application sessions control account access.
+
+```bash
+bash scripts/prepare-private-https.sh
+bash scripts/compose.sh build web
+bash scripts/compose.sh up -d --no-deps --no-build --wait --wait-timeout 180 api
+bash scripts/compose.sh up -d --no-deps --no-build --wait --wait-timeout 90 web
+bash scripts/install-tls-renewal.sh
+source .secrets/ingress.env
+printf 'https://%s:10000\n' "$SENTINEL_TLS_HOST"
+```
+
+Open the printed URL from a tailnet-connected client. The host binds port 10000 only on its Tailscale IPv4 address. Oracle remains unexposed and the API remains on host loopback. The dedicated ingress subnet is `172.30.90.0/29`; preparation stops on a detected Docker network or host-route conflict rather than replacing another network.
+
+Preparation generates private deployment values in `.secrets/ingress.env`, validates the certificate chain and matching key, and configures the exact browser origin. TLS material is outside the image and excluded from Git. Its readable container mount is protected by the host's private `.secrets` parent directory. The renewal timer refreshes certificate files daily and gracefully reloads Nginx after configuration validation. Monitor its service result; this does not yet send operational failure alerts.
+
+**After enabling this option, use `bash scripts/compose.sh` for stack operations.** The wrapper includes the HTTPS override whenever its private environment file exists. Running the default Compose model alone to recreate the API would remove its ingress settings. The web health check validates Nginx configuration; the API's separate health check tests database connectivity.
 
 ## Configuration and security controls
 
@@ -389,7 +409,7 @@ Rate limits reset on restart. Lockout and duplicate-registration responses revea
 
 Passwords, session tokens, cookie headers, and arbitrary request bodies are not deliberately logged. Credential-like text is redacted, control characters are removed, user-agent storage is bounded to 512 UTF-8 bytes, and alert titles to 400 bytes. Logs still contain personal data such as account email and source IP; access and retention need operational policy.
 
-The API runs as a non-root user with a read-only root filesystem, dropped capabilities, `no-new-privileges`, bounded temporary storage, and memory/CPU limits. Runtime secrets and logs remain outside the image. The web image uses unprivileged Nginx and a restrictive content security policy; HTTPS termination remains separate work. Database transport encryption, storage encryption policy, and managed secret rotation are not configured by this repository.
+The API runs as a non-root user with a read-only root filesystem, dropped capabilities, `no-new-privileges`, bounded temporary storage, and memory/CPU limits. Runtime secrets and logs remain outside the image. The optional HTTPS frontend uses unprivileged Nginx, TLS 1.2/1.3, restricted TLS 1.2 ciphers, and a content security policy. Public ingress, database transport encryption, storage encryption policy, and managed application-secret rotation are not configured by this repository.
 
 ## API reference
 
@@ -475,10 +495,10 @@ Neither agent nor a Wazuh central stack is included in default Compose. The Data
 ### Health and resources
 
 ```bash
-sudo docker compose config --quiet
-sudo docker compose ps
+bash scripts/compose.sh config --quiet
+bash scripts/compose.sh ps
 curl --fail --silent --show-error http://127.0.0.1:3001/api/ready
-sudo docker compose logs --tail 100 api
+bash scripts/compose.sh logs --tail 100 api
 sudo docker stats --no-stream
 ```
 
@@ -488,7 +508,7 @@ Treat logs as restricted operational data. Do not print secret files or publish 
 | --- | --- | --- | --- |
 | API | 0.25 CPU | 512 MiB; Node heap capped at 320 MiB | `127.0.0.1:3001` |
 | Oracle | 0.50 CPU | 3 GiB; shared-memory setting 1 GiB | None |
-| Web | Not deployed by default | No Compose allocation | None |
+| Web | 0.10 CPU when HTTPS is enabled | 128 MiB | Tailscale IPv4 only, port 10000; absent by default |
 
 These are ceilings, not reservations or throughput guarantees. A previous idle observation was approximately 48 MiB for the API and 2.12 GiB for Oracle, not a load-test result. Leave capacity for the host, builds, and unrelated workloads.
 
@@ -503,8 +523,8 @@ Docker's `local` driver limits each container's stdout/stderr logs to three 10 M
 To update only the API after reviewing a change:
 
 ```bash
-sudo docker compose build api
-sudo docker compose up -d --no-deps --no-build --wait --wait-timeout 180 api
+bash scripts/compose.sh build api
+bash scripts/compose.sh up -d --no-deps --no-build --wait --wait-timeout 180 api
 curl --fail --silent --show-error http://127.0.0.1:3001/api/ready
 ```
 
@@ -560,15 +580,17 @@ Validation recorded on 6 December 2026:
 | HTTP fuzz cases | 70 passed | Malformed JSON, invalid JWTs, unauthorized routes, oversized body |
 | Authentication security | 10 passed | Lockout/concurrent attempts, limits, session expiry/replay, logout stream closure, role injection |
 | Sanitation | 8 passed | Metadata bounds/redaction, forwarded IP, origins, provider credentials, validation, normalization |
-| ARM64 web image | Build and Nginx configuration check passed | Image/config validation, not deployed browser ingress |
+| ARM64 web image | Build and Nginx configuration check passed | Image/config validation; browser validation listed separately |
 | Log rotation | Passed without API restart | File reopened; readiness remained healthy |
+| Private HTTPS integration | 8 browser checks passed | Trusted certificate, secure cookies, origin policy, actual client IP, spoof resistance, SSE heartbeat/delivery, isolation, logout/replay |
 | Dependency audits | Zero reported findings in checked scopes | Point-in-time npm advisories; not container or host scanning |
 
 Targeted checks, fuzz harnesses, generated results, and synthetic-account tooling are local and are not shipped in this repository. These results are not reproducible as a test suite from a fresh clone. They do not establish sustained throughput, outage recovery, detection latency, zero event loss, accessibility compliance, or production readiness.
 
 ## Release checklist
 
-- [ ] Validate HTTPS ingress, browser origins, proxy trust, secure cookies, and SSE together.
+- [x] Validate private HTTPS ingress, browser origins, proxy trust, secure cookies, and SSE together.
+- [ ] Choose and validate public ingress when internet-facing access or external provider delivery is required.
 - [ ] Implement durable event buffering, retry/backoff, idempotency, and outage recovery testing.
 - [ ] Validate Datadog/Wazuh collection, rules, authenticated delivery, and false-positive handling end to end.
 - [ ] Add delivery deduplication, cross-engine correlation, incidents, lifecycle transitions, and administrator audit history.
